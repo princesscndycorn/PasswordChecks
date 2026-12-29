@@ -3,21 +3,27 @@
 # Manual SSH Password Checker with Batch Tracking
 # For interactive SSH-only sites
 #
+# Usage: bash check_passwords_manual.sh [host] [port]
+#
 # How to use:
 # 1. Create passwords.txt (format: username password, one per line)
-# 2. Run: bash check_passwords_manual.sh
+# 2. Run: bash check_passwords_manual.sh 127.0.0.1 22
 # 3. Follow the prompts - check each credential manually
 # 4. Press Enter to continue to the next batch
 # 5. Results saved to password_check_results.txt
 
-HOST="127.0.0.1"
+HOST="${1:-127.0.0.1}"
+PORT="${2:-22}"  # Default SSH port
 BATCH_SIZE=5
 WAIT_MINUTES=15
+
+# Results file
 RESULTS_FILE="password_check_results.txt"
 
 echo "=========================================="
 echo "Manual SSH Password Checker"
 echo "Host: $HOST"
+echo "Port: $PORT"
 echo "Batch Size: $BATCH_SIZE"
 echo "Wait Between Batches: $WAIT_MINUTES minutes"
 echo "=========================================="
@@ -118,9 +124,9 @@ while [ $checked_count -lt $TOTAL ]; do
         echo "  $((j + 1)). Testing: $username / $password"
         echo ""
         
-        # Show the test command for this credential
+        # Show the test command for this credential with the specified port
         echo "  Run this test:"
-        echo "    ssh $username@$HOST echo 'TEST'"
+        echo "    ssh -p $PORT $username@$HOST echo 'TEST'"
         echo ""
         echo "  Result: [type FOUND or NOT FOUND]"
         
@@ -205,8 +211,9 @@ done
     echo "=========================================="
     echo "FINAL RESULTS"
     echo "=========================================="
-    echo "Batch: $batch_num"
     echo "Host: $HOST"
+    echo "Port: $PORT"
+    echo "Batch: $batch_num"
     echo "Timestamp: $(date)"
     echo ""
     echo "Summary:"
@@ -249,4 +256,3 @@ echo "Results saved to: $RESULTS_FILE"
 echo "=========================================="
 echo ""
 echo "Done!"
-echo ""

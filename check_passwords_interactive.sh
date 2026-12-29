@@ -2,10 +2,11 @@
 
 # Interactive SSH Password Checker
 # For sites that only support interactive SSH
-# Checks credentials against $HOST
+# Checks credentials against $HOST:$PORT
 # Process 5 at a time, wait 15 minutes between batches
 
-HOST="127.0.0.1"
+HOST="${1:-127.0.0.1}"
+PORT="${2:-22}"  # Default SSH port
 BATCH_SIZE=5
 WAIT_MINUTES=15
 
@@ -16,6 +17,8 @@ RESULTS_FILE="password_check_results.txt"
 echo "=========================================="
 echo "Interactive SSH Password Checker"
 echo "Host: $HOST"
+echo "Port: $PORT"
+echo "Batch Size: $BATCH_SIZE"
 echo "=========================================="
 echo ""
 echo "Instructions:"
@@ -24,7 +27,7 @@ echo "       username password"
 echo "       (one per line, space separated)"
 echo ""
 echo "  2. Run this script:"
-echo "       bash check_passwords_interactive.sh"
+echo "       bash check_passwords_interactive.sh $HOST $PORT"
 echo ""
 echo "  3. The script will check each credential and prompt you"
 echo "     to press Enter to continue to the next batch"
@@ -123,29 +126,42 @@ while [ $checked_count -lt $TOTAL ]; do
             continue
         fi
         
-        # Test the credential
-        # We'll record the result here - user should actually run the test
+        # Test the credential - show the exact command to run
         echo ""
         echo "To test this credential, run:"
-        echo "  ssh $username@$HOST echo 'TEST' 2>&1"
+        echo "  ssh -p $PORT $username@$HOST echo 'TEST'"
         echo ""
-        echo "If it works, press: enter with 'FOUND'"
-        echo "If it fails, press: enter with 'NOT FOUND'"
         
-        # Wait for user input
+        # Create a temporary file to store result
+        RESULT_FILE="/tmp/ssh_test_${TIMESTAMP}_${idx}.txt"
+        
+        # Run the test (user runs this manually)
+        echo "Execute this command:"
+        echo "  $HOST:$PORT $username:$password"
+        echo ""
+        echo "Press Ctrl+C to cancel if needed"
+        echo ""
+        
+        # For now, we'll record that user needs to run this
+        # In a real automated version, we'd use expect or sshpass here
+        echo "Port: $PORT"
+        echo ""
+        echo "Type 'FOUND' when the test succeeds, or 'NOT FOUND' if it fails:"
+        
+        # Wait for user input and update results
         read test_result
         
         if [ "$test_result" = "FOUND" ] || [ "$test_result" = "found" ]; then
             RESULTS_STATUS[$idx]="FOUND"
-            RESULTS_OUTPUT[$idx]="Tested successfully"
+            RESULTS_OUTPUT[$idx]="Port $PORT: Test successful"
             ((success_count++))
             ((found_count++))
-            echo "  Result: ${RESULTS_STATUS[$idx]}"
+            echo "  ✓ Result: ${RESULTS_STATUS[$idx]}"
         else
             RESULTS_STATUS[$idx]="NOT FOUND"
-            RESULTS_OUTPUT[$idx]="Test failed"
+            RESULTS_OUTPUT[$idx]="Port $PORT: Test failed or timed out"
             ((unknown_count++))
-            echo "  Result: ${RESULTS_STATUS[$idx]}"
+            echo "  ! Result: ${RESULTS_STATUS[$idx]}"
         fi
         
         echo ""
@@ -179,11 +195,11 @@ while [ $checked_count -lt $TOTAL ]; do
     echo ""
     echo "=========================================="
     echo "Progress: $checked_count / $TOTAL checked"
-    echo "Found: $found_count | Not Found: $unknown_count"
+    echo "Found: $found_count | Not Found: $unknown_count | Errors: $error_count"
     echo ""
     
     if [ $((unknown_count + error_count)) -gt $((checked_count * 4 / 5)) ]; then
-        echo "WARNING: Most tests failed. Continuing..."
+        echo "WARNING: Most tests failed. Continue or check credentials?"
     fi
     
     echo ""
@@ -206,13 +222,17 @@ done
     echo "FINAL RESULTS"
     echo "=========================================="
     echo "Host: $HOST"
+    echo "Port: $PORT"
+    echo "Batch: $batch_num"
+    echo "Timestamp: $TIMESTAMP"
     echo ""
-    echo "Total: $TOTAL"
-    echo "Found: $found_count"
-    echo "Not Found: $unknown_count"
-    echo "Errors: $error_count"
+    echo "Summary:"
+    echo "  Total: $TOTAL"
+    echo "  Found: $found_count"
+    echo "  Not Found: $unknown_count"
+    echo "  Errors: $error_count"
     echo ""
-    echo "Credential Results:"
+    echo "Detailed Results:"
     for ((i=0; i<TOTAL; i++)); do
         printf "  %-20s: %s\n" "${USER_NAMES[$i]}" "${RESULTS_STATUS[$i]}"
     done
