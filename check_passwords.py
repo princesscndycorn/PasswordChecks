@@ -80,7 +80,7 @@ def main():
         
         batch_results = []
         for cred in batch:
-            print(f"\n  Testing: {cred['username']} / {cred['password']}")
+            print(f"\n  Testing: {cred['username']} / ************")
             result = try_login_credentials(cred, method)
             batch_results.append(result)
             results.append(result)
