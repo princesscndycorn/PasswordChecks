@@ -3,7 +3,7 @@
 set -e
 
 # =============================================================================
-# Auto SSH Password Checker with Command Execution
+# Auto SSH Password Checker with Command Execution (IPv6 Supported)
 # =============================================================================
 # Tries SSH credentials against a host, running a command.
 # Tries 5 credentials at a time, waits 5 minutes between batches.
@@ -13,7 +13,9 @@ set -e
 #
 # Example:
 #   bash check_passwords_auto.sh 127.0.0.1 22 "whoami"
-#   bash check_passwords_auto.sh 127.0.0.1 2023 "ls -la"
+#   bash check_passwords_auto.sh [::1] 22 "whoami"
+#   bash check_passwords_auto.sh fe80::1 22 "whoami"
+#   bash check_passwords_auto.sh fe80::1%eth0 22 "whoami"
 # =============================================================================
 
 HOST="${1:-}"
@@ -29,7 +31,7 @@ RESULTS_FILE="password_check_results.txt"
 > "$RESULTS_FILE"
 
 echo "=========================================="
-echo "Auto SSH Password Checker"
+echo "Auto SSH Password Checker (IPv6 Supported)"
 echo "Host: $HOST"
 echo "Port: $PORT"
 echo "Command: $COMMAND"
@@ -44,6 +46,7 @@ if [ -z "$HOST" ] || [ "$HOST" = "*" ]; then
     echo ""
     echo "Example:"
     echo "  bash check_passwords_auto.sh 127.0.0.1 22 \"whoami\""
+    echo "  bash check_passwords_auto.sh [::1] 22 \"whoami\""
     echo ""
     exit 1
 fi
@@ -104,6 +107,7 @@ for ((i=0; i<TOTAL; i++)); do
 done
 
 # Helper function to run SSH test with expect
+# Handles both IPv4 (192.168.1.1) and IPv6 ([::1], [2001:db8::1])
 ssh_test() {
     local username="$1"
     local password="$2"
@@ -112,6 +116,15 @@ ssh_test() {
     local cmd="$5"
     local max_retries="${6:-3}"
     local timeout="${7:-10}"
+    
+    # Format host for SSH:
+    # - IPv4: 192.168.1.1 (no brackets)
+    # - IPv6: [::1] or [2001:db8::1] (always in brackets)
+    local ssh_host="$host"
+    if echo "$ssh_host" | grep -q ':'; then
+        # IPv6 detected, wrap in brackets
+        ssh_host="[$ssh_host]"
+    fi
     
     local attempt=0
     local success=false
@@ -122,7 +135,7 @@ ssh_test() {
         
         cat > "$expect_script" << EOF
 set timeout $timeout
-spawn ssh -p $port $username@$host bash -c "echo 'SSH_TEST'; $cmd; echo 'DONE'"
+spawn ssh -o Port=$port -o StrictHostKeyChecking=no $ssh_host bash -c "echo 'SSH_TEST'; $cmd; echo 'DONE'"
     
     expect {
         -re ".*password.*" {
@@ -151,6 +164,10 @@ spawn ssh -p $port $username@$host bash -c "echo 'SSH_TEST'; $cmd; echo 'DONE'"
             puts "FAILED: Connection refused"
             exit 1
         }
+        -re ".*Connection timed out.*" {
+            puts "FAILED: Connection timed out"
+            exit 1
+        }
         timeout {
             puts "FAILED: Connection timeout"
             exit 1
@@ -160,6 +177,8 @@ spawn ssh -p $port $username@$host bash -c "echo 'SSH_TEST'; $cmd; echo 'DONE'"
     # Check output for success indicators
     if {[ string first "SSH_TEST" [string trim [gets stdin]] ] >= 0 }; then
         puts "SUCCESS"
+    else
+        puts "FAILED: Could not verify session"
     }
 EOF
 
@@ -185,6 +204,7 @@ EOF
 }
 
 # Fallback sshpass version if expect isn't available
+# Handles both IPv4 and IPv6
 ssh_test_fallback() {
     local username="$1"
     local password="$2"
@@ -192,7 +212,13 @@ ssh_test_fallback() {
     local port="$4"
     local cmd="$5"
     
-    timeout 10 sshpass -p "$password" ssh -p $port $username@$host bash -c "echo 'SSH_TEST'; $cmd; echo 'DONE'" 2>/dev/null
+    # Format host for SSH
+    local ssh_host="$host"
+    if echo "$ssh_host" | grep -q ':'; then
+        ssh_host="[$ssh_host]"
+    fi
+    
+    timeout 10 sshpass -p "$password" ssh -o Port=$port -o StrictHostKeyChecking=no $ssh_host bash -c "echo 'SSH_TEST'; $cmd; echo 'DONE'" 2>/dev/null
     
     if [ "${PIPESTATUS[0]}" -eq 0 ]; then
         echo "SUCCESS: $?"
@@ -254,7 +280,8 @@ while [ $checked_count -lt $TOTAL ]; do
             RESULTS_STATUS[$idx]="FOUND"
             RESULTS_OUTPUT[$idx]="$test_output"
             RESULTS_COMMAND[$idx]="$COMMAND"
-            RESULTS_HOST[$idx]="$HOST:$PORT"
+            # Show the formatted host in results (with brackets for IPv6)
+            RESULTS_HOST[$idx]="${HOST}${PORT:+:$PORT}"
             ((success_count++))
             ((found_count++))
             echo "    ✓ Result: SUCCESS"
@@ -275,7 +302,7 @@ while [ $checked_count -lt $TOTAL ]; do
         echo ""
         echo "Batch $((batch_num + 1)) Results:"
         echo "  Timestamp: $(date '+%Y-%m-%d %H:%M:%S')"
-        echo "  Host: $HOST:$PORT"
+        echo "  Host: ${HOST}${PORT:+:$PORT}"
         echo "  Command: $COMMAND"
         echo ""
         for ((j=batch_start; j<batch_end; j++)); do
@@ -351,8 +378,7 @@ done
     echo "=========================================="
     echo "FINAL RESULTS"
     echo "=========================================="
-    echo "Host: $HOST"
-    echo "Port: $PORT"
+    echo "Host: ${HOST}${PORT:+:$PORT}"
     echo "Command: $COMMAND"
     echo "Timestamp: $(date '+%Y-%m-%d %H:%M:%S')"
     echo ""
